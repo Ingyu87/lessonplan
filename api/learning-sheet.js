@@ -1,3 +1,4 @@
+const {portalFetch} = require('../server/portal.cjs');
 /**
  * AI 학습지 생성 API: 차시 학습 내용을 바탕으로 학습지 HTML 생성 → PDF 인쇄용
  */
@@ -8,9 +9,9 @@ async function handler(req, res) {
         return res.status(405).json({ error: 'Method Not Allowed' });
     }
 
-    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    const apiKey = (process.env.PORTAL_USAGE_TOKEN || '').trim();
     if (!apiKey) {
-        return res.status(500).json({ error: 'API Key not configured', details: 'GEMINI_API_KEY를 설정하세요.' });
+        return res.status(500).json({ error: 'API Key not configured', details: 'PORTAL_USAGE_TOKEN를 설정하세요.' });
     }
 
     const { grade, subject, unitName, lesson, topic, objective, question } = req.body || {};
@@ -53,9 +54,9 @@ async function handler(req, res) {
 
 위 내용에 맞는 답안지 HTML을 **그대로** 출력하세요.`;
 
-    const geminiUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+    const geminiUrl = 'portal';
     const callGemini = async (promptText) => {
-        const apiRes = await fetch(geminiUrl, {
+        const apiRes = await portalFetch(geminiUrl, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json; charset=utf-8',
@@ -68,7 +69,7 @@ async function handler(req, res) {
         });
         if (!apiRes.ok) {
             const errText = await apiRes.text();
-            throw new Error(`Gemini API ${apiRes.status}: ${errText.substring(0, 200)}`);
+            throw new Error(`AI ${apiRes.status}: ${errText.substring(0, 200)}`);
         }
         const apiData = await apiRes.json();
         let text = apiData?.candidates?.[0]?.content?.parts?.[0]?.text || '';

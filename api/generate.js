@@ -1,3 +1,4 @@
+const {portalFetch} = require('../server/portal.cjs');
 // Vercel Serverless Function: api/generate.js (REST API 사용 - ByteString 오류 회피)
 
 const path = require('path');
@@ -6,7 +7,7 @@ const { selectSubjectCompetencies } = require(path.join(__dirname, '../lib/subje
 
 const config = { api: { bodyParser: true } };
 
-const GENERATION_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-2.0-pro-exp', 'gemini-1.5-pro', 'gemini-1.5-flash', 'gemini-1.5-flash-8b'];
+const GENERATION_MODELS = ['gpt-4.1-mini'];
 const jsonCache = new Map();
 const GEMINI_RETRY_MAX = 2;
 const GEMINI_RETRY_BASE_MS = 700;
@@ -45,10 +46,10 @@ async function callGeminiWithFallback(apiKey, body, models = GENERATION_MODELS) 
     let lastError = null;
     for (let i = 0; i < models.length; i++) {
         const modelId = models[i];
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent`;
+        const url = 'portal';
         for (let attempt = 0; attempt <= GEMINI_RETRY_MAX; attempt++) {
             try {
-                const apiRes = await fetch(url, {
+                const apiRes = await portalFetch(url, {
                     method: 'POST',
                     headers: {
                         'Content-Type': 'application/json; charset=utf-8',
@@ -62,7 +63,7 @@ async function callGeminiWithFallback(apiKey, body, models = GENERATION_MODELS) 
                 }
                 const errText = await apiRes.text();
                 const statusText = parseGeminiErrorStatus(errText);
-                lastError = new Error(`Gemini API ${apiRes.status} (${statusText || 'UNKNOWN'}): ${errText.substring(0, 300)}`);
+                lastError = new Error(`AI ${apiRes.status} (${statusText || 'UNKNOWN'}): ${errText.substring(0, 300)}`);
                 const canRetrySameModel = isRetryableGeminiStatus(apiRes.status, statusText) && attempt < GEMINI_RETRY_MAX;
                 if (canRetrySameModel) {
                     await sleep(GEMINI_RETRY_BASE_MS * (attempt + 1));
@@ -76,9 +77,9 @@ async function callGeminiWithFallback(apiKey, body, models = GENERATION_MODELS) 
             }
         }
         const canTryNextModel = i < models.length - 1;
-        if (!canTryNextModel) throw lastError || new Error('Gemini API 호출 실패');
+        if (!canTryNextModel) throw lastError || new Error('AI 호출 실패');
     }
-    throw lastError || new Error('Gemini API 호출 실패');
+    throw lastError || new Error('AI 호출 실패');
 }
 
 function sanitizeJsonText(raw) {
@@ -572,9 +573,9 @@ ${baseCoreIdea}
 async function generateCoreIdeaByAI(apiKey, subject, area, unitName) {
     if (!apiKey) return '';
     try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${GENERATION_MODELS[0]}:generateContent`;
+        const url = 'portal';
         const prompt = `${subject} 교과 ${area || '해당'} 영역의 핵심 아이디어를 2022 개정 교육과정 스타일로 한 문단(2~4문장)으로 작성하세요. 성취기준 코드([4국03-02] 등)는 넣지 말고, 해당 영역의 핵심 개념만 진술하세요.${unitName ? ` (단원: ${unitName})` : ''}`;
-        const res = await fetch(url, {
+        const res = await portalFetch(url, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json; charset=utf-8',
@@ -602,7 +603,7 @@ async function handler(req, res) {
     const { grade, semester, subject, unit, lesson, unitName, lessonType } = req.body || {};
     const resolvedLessonType = lessonType === 'inquiry' ? 'inquiry' : 'general';
     const resolvedUnit = (unitName || unit || '').replace(/[\u201c\u201d\u2018\u2019\u2026]/g, '');
-    const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+    const apiKey = (process.env.PORTAL_USAGE_TOKEN || '').trim();
 
     if (!apiKey) {
         return res.status(500).json({ error: '서버 설정 오류로 생성할 수 없습니다.' });

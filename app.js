@@ -596,15 +596,13 @@ function renderYakanFormat(data) {
     elements.yakanOutput.innerHTML = html;
 }
 
-function handleDownloadPdf() {
+async function handleDownloadPdf() {
     const currentData = generatedPlansByType[activeResultTab] || lastGeneratedData;
     if (!currentData) {
         showToast('먼저 과정안을 생성해주세요.');
         return;
     }
-    const canUseHtml2Canvas = typeof window.html2canvas === 'function';
-    const JsPdfCtor = window.jspdf?.jsPDF;
-    if (!canUseHtml2Canvas || !JsPdfCtor) {
+    if (typeof window.html2pdf !== 'function') {
         showToast('PDF 라이브러리를 불러오지 못했습니다. 새로고침 후 다시 시도해주세요.');
         return;
     }
@@ -621,51 +619,32 @@ function handleDownloadPdf() {
     const safeUnit = (unitVal || '단원').replace(/[\\/:*?"<>|]/g, '').replace(/\s/g, '');
     const safeLesson = String(lessonVal).replace(/[\\/:*?"<>|]/g, '');
     const filename = `교수학습과정안_${typeLabel}_${subj}_${safeUnit}_${safeLesson}차시.pdf`;
-    const targetEl = elements.yakanOutput;
-    const marginMm = 8;
-    targetEl.classList.add('pdf-exporting');
-    window.html2canvas(targetEl, {
-        scale: 2,
-        useCORS: true,
-        scrollX: 0,
-        scrollY: 0,
-        windowWidth: targetEl.scrollWidth,
-        windowHeight: targetEl.scrollHeight
-    })
-        .then((canvas) => {
-            const pdf = new JsPdfCtor({ unit: 'mm', format: 'a4', orientation: 'portrait' });
-            const pageWidth = pdf.internal.pageSize.getWidth();
-            const pageHeight = pdf.internal.pageSize.getHeight();
-            const usableWidth = pageWidth - marginMm * 2;
-            const usableHeight = pageHeight - marginMm * 2;
-
-            // 캔버스 전체를 A4 너비에 맞춰 비율 유지 후, 세로만 페이지 단위로 분할 삽입
-            const imageData = canvas.toDataURL('image/jpeg', 0.98);
-            const renderedImageHeight = (canvas.height * usableWidth) / canvas.width;
-
-            let renderedHeightLeft = renderedImageHeight;
-            let offsetY = marginMm;
-
-            pdf.addImage(imageData, 'JPEG', marginMm, offsetY, usableWidth, renderedImageHeight, undefined, 'FAST');
-            renderedHeightLeft -= usableHeight;
-
-            while (renderedHeightLeft > 0) {
-                pdf.addPage();
-                offsetY = marginMm - (renderedImageHeight - renderedHeightLeft);
-                pdf.addImage(imageData, 'JPEG', marginMm, offsetY, usableWidth, renderedImageHeight, undefined, 'FAST');
-                renderedHeightLeft -= usableHeight;
-            }
-
-            pdf.save(filename);
-            showToast('교수학습안 PDF 다운로드되었습니다.');
-        })
-        .catch((err) => {
-            console.error('PDF 다운로드 실패:', err);
-            showToast('PDF 생성 중 오류가 발생했습니다. 새로고침 후 다시 시도해주세요.');
-        })
-        .finally(() => {
-            targetEl.classList.remove('pdf-exporting');
-        });
+    const printable = elements.yakanOutput.cloneNode(true);
+    printable.classList.add('pdf-exporting');
+    // 모바일에서도 표 전체를 A4 용지에 맞추되 화면의 스크롤 위치는 유지한다.
+    printable.style.cssText = 'padding:0;border:none;box-shadow:none;overflow:visible';
+    printable.querySelectorAll('table').forEach(table => {
+        table.style.display = 'table';
+        table.style.overflow = 'visible';
+    });
+    elements.downloadPdfBtn.disabled = true;
+    try {
+        await document.fonts.ready;
+        await window.html2pdf().set({
+            filename,
+            margin: 8,
+            image: { type: 'jpeg', quality: 0.98 },
+            html2canvas: { scale: 2, useCORS: true, scrollX: 0, scrollY: 0 },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' },
+            pagebreak: { mode: ['css'], avoid: ['tr'] }
+        }).from(printable).save();
+        showToast('교수학습안 PDF를 저장했습니다.');
+    } catch (err) {
+        console.error('PDF 다운로드 실패:', err);
+        showToast('PDF를 만들지 못했습니다. 새로고침 후 다시 시도해 주세요.');
+    } finally {
+        elements.downloadPdfBtn.disabled = false;
+    }
 }
 
 function showToast(message) {
